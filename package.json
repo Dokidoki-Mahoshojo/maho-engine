@@ -1,0 +1,39 @@
+{
+  "name": "maho-engine",
+  "version": "1.1.0",
+  "private": true,
+  "description": "浏览器内本地漫画识别与翻译引擎（MV3 扩展）：图片不出本机，开放接口供任意网页调用",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "manga",
+    "ocr",
+    "translation",
+    "chrome-extension",
+    "manifest-v3",
+    "onnxruntime",
+    "local-first"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "models": "node scripts/fetch-models.mjs",
+    "build": "node scripts/build.mjs",
+    "prepare:all": "npm run models && npm run build",
+    "typecheck": "node_modules/.bin/tsc --noEmit",
+    "test:unit": "node scripts/test-unit.mjs",
+    "test:e2e": "node test/drive.mjs",
+    "test": "node scripts/test-unit.mjs && node test/drive.mjs"
+  },
+  "dependencies": {
+    "onnxruntime-web": "^1.31.1",
+    "ppu-paddle-ocr": "6.6.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.7",
+    "@types/node": "^26.6.6",
+    "esbuild": "^0.25.10",
+    "typescript": "^5.9.3"
+  }
+}

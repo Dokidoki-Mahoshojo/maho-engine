@@ -1,0 +1,23 @@
+# 依赖与产物
+node_modules
+dist
+dist.crx
+release
+.tmp-tests
+
+# 模型权重：体积大、许可各异，用 `npm run models` 现下（带 SHA-256 校验）
+public/models
+
+# 漫画截图（示例图）：版权归原作者，不随仓库分发
+docs/examples/
+
+# 打包密钥：泄露 = 别人能签出同 ID 的扩展
+*.pem
+*.crx
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
+*.log
+dist.manifest.txt

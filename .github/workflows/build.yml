@@ -1,0 +1,73 @@
+name: Build
+
+# 产出与本地完全一致的扩展包：
+#   - 同一份 package-lock → 同样的依赖
+#   - 模型按 scripts/fetch-models.mjs 里的 SHA-256 校验后下载 → 同样的权重
+#   - dist.manifest.txt 记录每个文件的 SHA-256，可与本地 `node scripts/dist-manifest.mjs` 对比
+permissions:
+  contents: read
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run typecheck
+      - run: npm run test:unit
+
+      # 模型 142MB：按 fetch-models.mjs 的哈希做缓存，命中就不重复下载
+      - name: Restore model cache
+        uses: actions/cache@v4
+        with:
+          path: public/models
+          key: mte-models-${{ hashFiles('scripts/fetch-models.mjs') }}
+      - run: npm run models
+
+      - run: npm run build
+
+      # 产物清单：和本地构建逐字节对比用
+      - run: node scripts/dist-manifest.mjs
+
+      # 有签名密钥 secret 就打 CRX（与本地同一个扩展 ID）；没有就只出 zip
+      - name: Pack CRX
+        env:
+          CRX_KEY_BASE64: ${{ secrets.CRX_KEY }}
+        run: |
+          if [ -n "${CRX_KEY_BASE64:-}" ]; then
+            echo "$CRX_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/signing-key.pem"
+            MTE_CRX_KEY="$RUNNER_TEMP/signing-key.pem" bash scripts/pack-crx.sh "release/maho-engine-${{ github.ref_name }}.crx"
+          else
+            echo "没有 CRX_KEY secret，跳过 CRX，仅输出 dist.zip（扩展 ID 会不同，不宜分发）"
+            (cd dist && zip -qr "$GITHUB_WORKSPACE/release/dist.zip" .)
+          fi
+
+      - name: Checksums
+        run: |
+          mkdir -p release
+          if command -v sha256sum >/dev/null; then
+            (cd release && sha256sum * 2>/dev/null || true) > release/SHA256SUMS.txt
+          fi
+          cat release/SHA256SUMS.txt || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maho-engine-${{ github.ref_name }}
+          path: |
+            release/*.crx
+            release/dist.zip
+            release/SHA256SUMS.txt
+            dist.manifest.txt
+          if-no-files-found: warn

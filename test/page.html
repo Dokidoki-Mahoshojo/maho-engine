@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>魔法引擎 · 测试页</title>
+    <style>
+      body { margin: 0; background: #111; color: #ddd; font: 13px/1.5 -apple-system, sans-serif; }
+      #stage { position: relative; display: inline-block; margin: 16px; }
+      #fx { display: block; max-width: 900px; }
+      #overlay { position: absolute; inset: 0; pointer-events: none; }
+      pre { margin: 8px 16px; max-width: 900px; white-space: pre-wrap; }
+      .translation { color: #9fd0ff; }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <img id="fx" src="assets/dialogue.png" />
+      <canvas id="overlay"></canvas>
+    </div>
+    <img id="rendered" alt="" style="display: block; margin: 0 16px 16px; max-width: 900px" />
+    <pre id="log">等待引擎…</pre>
+    <script type="module">
+      const pending = new Map();
+
+      // 页面侧最小客户端：与 content script 的 postMessage 协议一一对应。
+      function call(method, payload, timeoutMs = 240000) {
+        const id = Math.random().toString(36).slice(2);
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            pending.delete(id);
+            reject(new Error(`超时：${method}`));
+          }, timeoutMs);
+          pending.set(id, {resolve, reject, timer});
+          window.postMessage({__MTE: true, dir: 'toExtension', id, method, payload}, '*');
+        });
+      }
+
+      // 给 CDP 测试驱动用：measure-repeat 需要从外面再打一次同样的请求
+      window.mteCall = call;
+
+      window.addEventListener('message', event => {
+        const data = event.data;
+        if (!data || data.__MTE !== true || data.dir !== 'fromExtension') return;
+        if (data.event === 'ready') {
+          window.__MTE_READY = data.version;
+          return;
+        }
+        const entry = pending.get(data.id);
+        if (!entry) return;
+        pending.delete(data.id);
+        clearTimeout(entry.timer);
+        data.ok ? entry.resolve(data.result) : entry.reject(new Error(data.error || '未知错误'));
+      });
+
+      window.mte = {call};
+
+      // iframe 探针的结果（frame.html 通过 parent.postMessage 回传）
+      window.addEventListener('message', event => {
+        if (event.data?.__MTE_FRAME_PROBE) window.__MTE_FRAME_PROBE = event.data.ping;
+      });
+
+      const log = (line, className = '') => {
+        const node = document.createElement('span');
+        node.className = className;
+        node.textContent = `\n${line}`;
+        document.getElementById('log').append(node);
+      };
+
+      const imageToBase64 = async url => {
+        const blob = await (await fetch(url)).blob();
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1]);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+        return {base64, mime: blob.type};
+      };
+
+      /** 绿框标原文位置，蓝色小字在框下方标译文，方便肉眼核对对齐。 */
+      const drawBoxes = (lines, width, height) => {
+        const img = document.getElementById('fx');
+        const canvas = document.getElementById('overlay');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        canvas.style.width = `${img.clientWidth}px`;
+        canvas.style.height = `${img.clientHeight}px`;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, width, height);
+        ctx.lineWidth = Math.max(2, Math.round(width / 400));
+        const fontPx = Math.max(16, Math.round(width / 48));
+        for (const line of lines) {
+          const {x, y, width: w, height: h} = line.box;
+          ctx.strokeStyle = '#00e6a8';
+          ctx.fillStyle = 'rgba(0,230,168,0.10)';
+          ctx.fillRect(x, y, w, h);
+          ctx.strokeRect(x, y, w, h);
+
+          if (!line.translation) continue;
+          ctx.font = `${fontPx}px -apple-system, "PingFang SC", sans-serif`;
+          ctx.fillStyle = 'rgba(0,0,0,0.72)';
+          const textWidth = ctx.measureText(line.translation).width;
+          ctx.fillRect(x, y + h + 3, textWidth + 8, fontPx * 1.3);
+          ctx.fillStyle = '#9fd0ff';
+          ctx.fillText(line.translation, x + 4, y + h + 3 + fontPx);
+        }
+      };
+
+      (async () => {
+        try {
+          const params = new URLSearchParams(location.search);
+          const src = params.get('img') || 'assets/dialogue.png';
+          const viaBridgeParam = params.get('bridge') === '1';
+          // probe 模式：不自动跑管线，只把调用手段挂到 window 上，供 drive.mjs 手动驱动
+          // （用来测「未授权 → 弹窗 → 允许」这条路，不用等一整套识别）
+          if (params.get('probe') === '1') {
+            window.__MTE_PROBE_ARGS = await imageToBase64(src);
+            window.__MTE_PROBE_READY = true;
+            log('probe 模式：等待外部驱动');
+            return;
+          }
+          const bridge = viaBridgeParam ? await import('../examples/minimal-client.mjs') : undefined;
+          document.getElementById('fx').src = src;
+
+          // 探活：SDK 之外再走一遍手写客户端（bridge 模式）。
+          // 不要把错误吞掉——ping 失败就是集成失败，必须显式记下来。
+          const ping = await (
+            bridge ? bridge.localEnginePing() : call('ping', undefined, 8000)
+          ).then(
+            pong => ({ok: true, version: pong.version}),
+            error => ({ok: false, error: String(error?.message ?? error)}),
+          );
+          window.__MTE_PING = ping;
+          if (ping.ok) window.__MTE_READY = ping.version;
+          log(`ping：${JSON.stringify(ping)}`);
+
+          log(`初始状态：${JSON.stringify(await call('status'))}`);
+
+          // 内容脚本注入所有 frame：从 iframe 里调引擎也必须能通（结果由 drive.mjs 断言）
+          const probeFrame = document.createElement('iframe');
+          probeFrame.src = 'frame.html';
+          probeFrame.hidden = true;
+          document.body.append(probeFrame);
+
+          // 安全回归测试：页面必须调不到配置类方法（否则能把 baseUrl 改到攻击者服务器，
+          // 让扩展带着用户的 API Key 去请求）。这里改一个明显不合法的地址，确认被拒绝。
+          window.__MTE_SECURITY = await call('config.set', {
+            provider: 'openai-compatible',
+            baseUrl: 'http://127.0.0.1:9/evil',
+          }).then(
+            reply => ({blocked: false, reply}),
+            error => ({blocked: true, error: String(error?.message ?? error)}),
+          );
+          log(`安全探针：${JSON.stringify(window.__MTE_SECURITY)}`);
+
+          const {base64, mime} = await imageToBase64(src);
+          window.__MTE_ARGS = {imageBase64: base64, mime, to: 'zh'};
+          log(`图片 ${(base64.length / 1365).toFixed(0)} KB（base64）`);
+
+          // 对外只开放 ping / status / ocrRender：其余方法必须在内容脚本那一层就被白名单拦掉。
+          const denied = {};
+          for (const method of ['ocr', 'ocrTranslate', 'translate', 'warmup']) {
+            denied[method] = await call(method, {imageBase64: base64, mime}).then(
+              () => '',
+              error => String(error?.message ?? error),
+            );
+          }
+          window.__MTE_DENIED = denied;
+          log(`越权方法探针：${JSON.stringify(denied)}`);
+
+          const started = performance.now();
+          const viaBridge = viaBridgeParam;
+
+          // 用 examples/minimal-client.mjs（手写协议的最小客户端）跑一遍，
+          // 验证「自己写的客户端 ↔ 扩展」这条链路。
+          const result = viaBridge
+            ? await bridge.localEngineRender({
+                imageBase64: base64,
+                mime,
+                to: 'zh',
+              })
+            : await call('ocrRender', {
+                imageBase64: base64,
+                mime,
+                // 页面属于外部调用方：后台必须把这个诊断开关强制关掉，
+                // E2E 会断言返回的每一行都没有 stats。
+                debug: true,
+                to: 'zh',
+              });
+          const roundTrip = Math.round(performance.now() - started);
+
+          window.__MTE_RESULT = {...result, roundTripMs: roundTrip};
+          drawBoxes(result.lines, result.width, result.height);
+          if (result.image) {
+            const rendered = document.getElementById('rendered');
+            rendered.src = `data:${result.image.mime};base64,${result.image.base64}`;
+            log(`译图：${result.image.width}×${result.image.height}，${(result.image.base64.length / 1365).toFixed(0)} KB（base64）`);
+            log(`重绘：${JSON.stringify(result.render)}`);
+          }
+
+          log(`EP=${result.ep} 初始化=${Math.round(result.initMs)}ms 识别=${Math.round(result.ocrMs)}ms 往返=${roundTrip}ms`);
+          log(`尺寸 ${result.width}×${result.height}，${result.lines.length} 行`);
+          log(`分轮：${(result.passes || []).map(item => `${item.rotation}°=${item.lines}行/${item.ms}ms`).join('  ')}`);
+          if (result.dropped?.length) log(`丢弃：${result.dropped.map(item => `${item.text}(${item.reason})`).join(' ')}`);
+          if (result.translation) {
+            log(`翻译：${JSON.stringify(result.translation)}`);
+          }
+
+          for (const paragraph of result.paragraphs || []) {
+            const {x, y, width, height} = paragraph.box;
+            log(
+              `  段[${paragraph.vertical ? '竖' : '横'} ${paragraph.columns}列] (${x},${y},${width},${height}) ${paragraph.text}`,
+            );
+            if (paragraph.translation) log(`      → ${paragraph.translation}`, 'translation');
+          }
+
+          for (const line of result.lines) {
+            const tags = [line.rotation ? `旋转${line.rotation}°` : '', line.ruby ? 'ruby' : ''].filter(Boolean).join(',');
+            log(`  [${line.confidence.toFixed(2)}]${tags ? `{${tags}}` : ''} (${line.box.x},${line.box.y},${line.box.width},${line.box.height}) ${line.text}`);
+            if (line.translation) log(`      → ${line.translation}`, 'translation');
+          }
+
+          // 再送一遍同样的图：译文应当全部命中缓存，不再请求翻译接口。
+          if (result.translation && result.image) {
+            const repeat = await call('ocrRender', {imageBase64: base64, mime, to: 'zh'});
+            window.__MTE_CACHE = repeat.translation ?? null;
+            log(`缓存复测：translation=${JSON.stringify(window.__MTE_CACHE)}`);
+          }
+        } catch (error) {
+          window.__MTE_RESULT = {error: String(error)};
+          log(`失败：${error}`);
+        }
+      })();
+    </script>
+  </body>
+</html>

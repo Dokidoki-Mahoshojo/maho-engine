@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>iframe 探针</title>
+  </head>
+  <body>
+    <!-- 被 test/page.html 用 iframe 加载：验证内容脚本注入所有 frame 后，
+         iframe 里的脚本也能走 postMessage 调引擎（桥各管自己的窗口）。 -->
+    <script type="module">
+      const call = (method, payload, timeoutMs = 20000) =>
+        new Promise((resolve, reject) => {
+          const id = Math.random().toString(36).slice(2);
+          const timer = setTimeout(() => {
+            window.removeEventListener('message', onMessage);
+            reject(new Error(`超时：${method}`));
+          }, timeoutMs);
+          const onMessage = event => {
+            const data = event.data;
+            if (!data || data.__MTE !== true || data.dir !== 'fromExtension' || data.id !== id) return;
+            window.removeEventListener('message', onMessage);
+            clearTimeout(timer);
+            data.ok ? resolve(data.result) : reject(new Error(data.error || '引擎返回错误'));
+          };
+          window.addEventListener('message', onMessage);
+          window.postMessage({__MTE: true, dir: 'toExtension', id, method, payload}, '*');
+        });
+
+      (async () => {
+        const ping = await call('ping', undefined, 8000).then(
+          pong => ({ok: true, version: pong.version}),
+          error => ({ok: false, error: String(error?.message ?? error)}),
+        );
+        parent.postMessage({__MTE_FRAME_PROBE: true, ping}, '*');
+      })();
+    </script>
+  </body>
+</html>

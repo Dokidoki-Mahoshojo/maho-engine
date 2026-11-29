@@ -1,0 +1,43 @@
+maho-engine
+===========
+
+本仓库的**代码**采用 MIT 许可（见 LICENSE）。
+
+**但随发布包一起分发的模型权重不是 MIT**，它们各有自己的许可。`public/models/` 与
+`release/*.crx`、`dist/` 里包含的权重受下列条款约束：
+
+模型权重
+--------
+
+1. detector.onnx — 漫画文字/气泡检测（RT-DETR-v2 r50vd，int8 量化）
+   - 上游：ogkalu/comic-text-and-bubble-detector — Apache-2.0
+   - 本次使用的量化版：depreciation84/comic-text-and-bubble-detector-int8 — Apache-2.0
+     （由上述上游模型量化而来；沿用 Apache-2.0，并保留原始署名）
+   - https://huggingface.co/ogkalu/comic-text-and-bubble-detector
+   - https://huggingface.co/depreciation84/comic-text-and-bubble-detector-int8
+
+2. charspot.onnx + charspot_vocab.json，charspot_nano.onnx + charspot_nano_vocab.json
+   — 漫画专用文字识别
+   - muscgab/manga-ocr-charspot-small、muscgab/manga-ocr-charspot-nano
+   - **CC BY-NC-SA 4.0（署名—非商业性使用—相同方式共享）**
+   - https://huggingface.co/muscgab/manga-ocr-charspot-small
+   - https://huggingface.co/muscgab/manga-ocr-charspot-nano
+
+3. detection.onnx / recognition.onnx / ppocrv6_dict.txt — 通用 PP-OCRv6 small 通道
+   - PaddleOCR / PP-OCRv6（Apache-2.0）
+   - 发布：https://huggingface.co/snowfluke/ppu-paddle-ocr-models（Apache-2.0）
+
+第三方运行时
+------------
+
+- onnxruntime-web（运行时与本仓库打包进 `dist/ort/` 的 wasm/mjs）— MIT
+- ppu-paddle-ocr（OCR SDK，web 构建）— MIT, Copyright (c) 2025 PT. Perkasa Pilar Utama
+
+对分发者的要求
+--------------
+
+- 因为包含 CC BY-NC-SA 4.0 的 charspot 权重，**含模型的整包不得用于商业用途**；
+  分发时必须保留上述署名与许可链接，并且对权重的修改（例如重新量化）要以相同方式共享。
+- 只用 MIT 代码（不含 `public/models/`、`dist/`、`release/` 里的权重）时，按 MIT 处理。
+- 要商用：把 `src/offscreen/ocrComic.ts` 里的识别器换成许可允许商用的模型，
+  或把默认 `ocrEngine` 改为 `ppocr`（PP-OCRv6 通道，Apache-2.0）。

@@ -1,0 +1,25 @@
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:unit
+      # 不下载模型也能构建（缺少 public/models 时构建脚本会跳过复制），
+      # 这里只确认打包链路没坏；带模型的完整产物见 build.yml
+      - run: npm run build

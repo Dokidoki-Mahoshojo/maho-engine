@@ -1,6 +1,6 @@
 {
   "name": "maho-engine",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "浏览器内本地漫画识别与翻译引擎（MV3 扩展）：图片不出本机，开放接口供任意网页调用",
   "license": "MIT",

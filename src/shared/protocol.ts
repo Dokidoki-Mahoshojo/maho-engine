@@ -31,7 +31,13 @@ export const PAGE_TAG = '__MTE';
  *
  * 页面上下文里的任何脚本都能 postMessage，所以暴露面越小越好。
  */
-export const PAGE_METHODS = new Set(['ping', 'status', 'ocrRender']);
+export const PAGE_METHODS = new Set([
+  'ping',
+  'status',
+  'ocrRender',
+  /** 只申请授权、不跑模型：客户端想在「未授权」时主动弹一次确认窗口时用 */
+  'requestAccess',
+]);
 
 /**
  * 要消耗资源的方法，后台对它们限流（并发上限，设置页可调）。

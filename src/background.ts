@@ -351,6 +351,10 @@ const dispatch = async (caller: Caller, method: string, payload: unknown): Promi
     if (!granted) return {ok: false, error: `未授权：${callerLabel(caller)} 的请求被拒绝`};
   }
 
+  // 「主动申请授权」：走到这里说明已经放行（本来就在白名单，或者用户刚在确认窗口点了允许），
+  // 不跑模型、不转发给 offscreen，直接回结果
+  if (method === 'requestAccess') return {ok: true, result: {authorized: true}};
+
   const reply = await relay(
     method,
     caller.kind === 'self' ? payload : sanitizeExternalPayload(payload),

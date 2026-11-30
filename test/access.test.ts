@@ -6,6 +6,7 @@ import {test} from 'node:test';
 
 import {
   DEFAULT_ACCESS,
+  PROMPTABLE_METHODS,
   authorizeMessage,
   callerKey,
   callerLabel,
@@ -19,6 +20,16 @@ import {
 } from '../src/shared/access';
 
 const SITE: Caller = {kind: 'site', origin: 'https://example.com'};
+
+test('requestAccess 也要过白名单，并且可以弹窗询问', () => {
+  // 未授权：不能直接跑，但它属于「可以弹窗问」的那一类
+  assert.equal(isAllowed(whitelist(), SITE, 'requestAccess'), false);
+  assert.equal(PROMPTABLE_METHODS.has('requestAccess'), true);
+  // 授权后放行
+  assert.equal(isAllowed(whitelist([SITE.origin]), SITE, 'requestAccess'), true);
+  // 完全开放直接放行
+  assert.equal(isAllowed({mode: 'open', sites: [], extensions: []}, EXT, 'requestAccess'), true);
+});
 const EXT: Caller = {kind: 'extension', id: 'a'.repeat(32)};
 const SELF: Caller = {kind: 'self'};
 

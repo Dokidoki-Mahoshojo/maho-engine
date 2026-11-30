@@ -1,0 +1,2 @@
+333e207f1a91d78e74f0fca683e2c59121f9a36b2d6a2f3009956c1f48d3de7f  ComicRead-Sites.user.js
+1058ad509bfc8b87e02a5b4914d86188671da8ecac7dda42455b67b205ebbacf  ComicRead.user.js

@@ -60,7 +60,9 @@ const askConfirm = (options: ConfirmOptions): Promise<boolean> =>
     confirmOk.onclick = () => finish(true);
     confirmCancel.onclick = () => finish(false);
     document.addEventListener('keydown', onKey);
-    confirmOk.focus();
+    // 默认焦点放「取消」：这个窗口会抢焦点，焦点若在「确定」上，
+    // 用户手上一按回车就可能把「允许某站点使用引擎」「切成完全开放」这类操作点掉
+    confirmCancel.focus();
   });
 
 /* ---------------- 授权确认：后台打开 options.html?authorize=<id> 时先问一句 ---------------- */

@@ -37,7 +37,7 @@ export const DEFAULT_ACCESS: AccessConfig = {mode: 'whitelist', sites: [], exten
 export const PUBLIC_METHODS = new Set(['ping', 'status']);
 
 /** 未授权时可以直接弹窗询问的方法：真正消耗机器 / 翻译额度的那些 */
-export const PROMPTABLE_METHODS = new Set(['ocrRender']);
+export const PROMPTABLE_METHODS = new Set(['ocrRender', 'requestAccess']);
 
 /** 扩展 ID：32 位 a–p 的小写字母 */
 export const isValidExtensionId = (value: unknown): boolean =>

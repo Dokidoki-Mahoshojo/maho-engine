@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "魔法引擎",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "浏览器内本地漫画识别与翻译：图片不出本机，并提供开放接口供任意网页或扩展调用。",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvxz0JTkJbVatF5rnn4XpL2mfv5OSz7Av9xJoOQcrfDizSgobQNaCfsdI3KQ+7pocBO2XOv77JHKix7yuoxxobpezUx8mTE6R42NqSjol3mpdBUltNsTDA/kiN6dY+e3lZFbq2aav8A459YPh3nQVlow14K6yxYmO1RUX6Og9zyTzli+cO0lDRqcSbmpG9HdQODpl3x4thSzESTj67aNVe4e+B+fhHFSTjNaOzh9n2Q4OMBN5Jngkg242ew67eQ96HZj8zZygM0WQmU+37JVhX1KZWsYh+vGjiQzDgVNQ1Q4HVPD7TKR+Dg/9C+UfCAlSyRaxjKwefUUeEH6A2Fr8BQIDAQAB",

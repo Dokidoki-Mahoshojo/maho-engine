@@ -11,6 +11,7 @@
 | `ping` | 探活，返回版本号 + 你是否已被授权（`authorized`） | 否 |
 | `status` | 引擎状态（模型是否已加载、执行器、耗时） | 否 |
 | `ocrRender` | **核心**：整页图 → 识别 → 翻译 → 擦字重绘 → 整页译图 | 是 |
+| `requestAccess` | 主动申请本站授权：未授权时弹确认窗口，授权完回 `{authorized: true}`；不跑模型 | 否 |
 
 其它能力（`ocr` 只出文字、`ocrTranslate` 只出译文、`translate` 纯文本翻译、`warmup` 预热、
 `config.*` 读写配置）**不对任何外部调用方开放**，只存在于扩展内部。
@@ -19,12 +20,14 @@
 
 默认是**白名单模式**：`ping` / `status` 谁都能调，`ocrRender` 只有白名单里的站点 / 扩展能用。
 
-- 没被允许过的调用方调 `ocrRender` 时，扩展会弹一个**自己的确认窗口**（`chrome.windows.create`
+- 没被允许过的调用方调 `ocrRender`（或 `requestAccess`）时，扩展会弹一个**自己的确认窗口**（`chrome.windows.create`
   打开的 popup，写明调用方的 origin 或扩展 ID）。用户点「允许」→ 立刻写进白名单，这次请求继续跑；
   点「拒绝」/ Esc / 关掉窗口 → 返回 `{ok: false, error: '未授权：…'}`。
 - 弹窗是扩展自己的 UI，页面既改不了它的样式、也盖不住、点不到（页面里不注入任何确认界面）。
 - 白名单按 **origin** 匹配（`https://example.com`，含端口），同一站点的任何页面都算同一个调用方。
-- 先调 `ping` 就知道自己能不能用：`{pong: true, version: '1.1.0', authorized: true|false}`。
+- 先调 `ping` 就知道自己能不能用：`{pong: true, version: '1.1.1', authorized: true|false}`。
+- 想在 UI 上给一个「本站授权」按钮时用 `requestAccess`：它只触发授权流程，不加载模型、不消耗翻译额度；
+  已经授权过就直接返回 `{authorized: true}`，什么都不弹。
 - 用户也可以在设置页「访问控制」里手动加 / 删，或者切成**完全开放**（任何页面和扩展都能用，
   切换时会二次确认并列出风险）。
 - 同一个调用方的并发请求共用同一次询问；120 秒没人理会按拒绝处理。
@@ -127,7 +130,7 @@ chrome.runtime.sendMessage('kmhkbcalahhbjglbglnlnheolpafmdoa', {
 
 ## 安全边界
 
-- 外部可用方法就是 `ping / status / ocrRender` 三个，其余一律拒绝。
+- 外部可用方法就是 `ping / status / ocrRender / requestAccess` 四个，其余一律拒绝。
 - **配置类方法（`config.get` / `config.set`）不对外开放**，包括页面、用户脚本、其它扩展。
   理由：任何网页都能 `window.postMessage`，如果页面能改 `baseUrl`，把它指向自己的服务器再触发一次翻译，
   扩展就会带着用户的 API Key 去请求那个地址——密钥直接泄露。配置只在扩展自己的设置页里读写。

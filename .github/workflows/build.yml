@@ -4,6 +4,10 @@ name: Build
 #   - 同一份 package-lock → 同样的依赖
 #   - 模型按 scripts/fetch-models.mjs 里的 SHA-256 校验后下载 → 同样的权重
 #   - dist.manifest.txt 记录每个文件的 SHA-256，可与本地 `node scripts/dist-manifest.mjs` 对比
+#
+# 触发方式：
+#   - push 一个 v* 标签 → 构建 + 自动发 Release（附件里就是 crx / zip / 校验和）
+#   - 手动 Run workflow   → 只构建，产物留在 Actions 页的 Artifacts 里
 permissions:
   contents: read
 
@@ -41,33 +45,121 @@ jobs:
       # 产物清单：和本地构建逐字节对比用
       - run: node scripts/dist-manifest.mjs
 
-      # 有签名密钥 secret 就打 CRX（与本地同一个扩展 ID）；没有就只出 zip
-      - name: Pack CRX
+      # 版本号取自 package.json：手动触发时 ref 是分支名，不能拿来当版本号
+      - name: Resolve version
+        id: version
+        run: echo "value=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+
+      # 先出 maho-engine.zip（解压即可当未打包扩展加载）；有签名密钥 secret 再打 CRX（同一个扩展 ID）
+      - name: Package artifacts
         env:
           CRX_KEY_BASE64: ${{ secrets.CRX_KEY }}
         run: |
-          if [ -n "${CRX_KEY_BASE64:-}" ]; then
-            echo "$CRX_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/signing-key.pem"
-            MTE_CRX_KEY="$RUNNER_TEMP/signing-key.pem" bash scripts/pack-crx.sh "release/maho-engine-${{ github.ref_name }}.crx"
-          else
-            echo "没有 CRX_KEY secret，跳过 CRX，仅输出 dist.zip（扩展 ID 会不同，不宜分发）"
-            (cd dist && zip -qr "$GITHUB_WORKSPACE/release/dist.zip" .)
+          set -euo pipefail
+          mkdir -p release
+          VERSION="${{ steps.version.outputs.value }}"
+          if [ -z "$VERSION" ]; then
+            echo "版本号解析失败，检查 Resolve version 那一步"
+            exit 1
           fi
+          echo "打 maho-engine.zip（解压后用「加载已解压的扩展程序」即可安装）"
+          (cd dist && zip -qr "$GITHUB_WORKSPACE/release/maho-engine.zip" .)
+
+          if [ -z "${CRX_KEY_BASE64:-}" ]; then
+            echo "没有 CRX_KEY secret，跳过 CRX（这样打出来的扩展 ID 会不同，不宜分发）"
+            exit 0
+          fi
+          printf '%s' "$CRX_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/signing-key.pem"
+          if [ ! -s "$RUNNER_TEMP/signing-key.pem" ]; then
+            echo "密钥还原失败：CRX_KEY 不是 base64？"
+            exit 1
+          fi
+          MTE_CRX_KEY="$RUNNER_TEMP/signing-key.pem" bash scripts/pack-crx.sh "release/maho-engine-$VERSION.crx"
 
       - name: Checksums
         run: |
           mkdir -p release
           if command -v sha256sum >/dev/null; then
-            (cd release && sha256sum * 2>/dev/null || true) > release/SHA256SUMS.txt
+            (cd release && sha256sum *.crx maho-engine.zip 2>/dev/null || true) > release/SHA256SUMS.txt
           fi
           cat release/SHA256SUMS.txt || true
 
       - uses: actions/upload-artifact@v4
         with:
-          name: maho-engine-${{ github.ref_name }}
+          name: maho-engine-dist
           path: |
             release/*.crx
-            release/dist.zip
+            release/maho-engine.zip
             release/SHA256SUMS.txt
             dist.manifest.txt
           if-no-files-found: warn
+
+  # 打 tag 才发 Release；手动触发只留 workflow 产物
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # 需要仓库来取提交信息（tag 没有注解时兜底），所以 checkout 一次
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: maho-engine-dist
+          path: assets
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          # 上传的 artifact 保留了路径前缀，产物在 assets/release/ 下
+          files=(assets/release/*.crx assets/release/SHA256SUMS.txt assets/dist.manifest.txt)
+          # maho-engine.zip 只有没配 CRX_KEY 时才单独补进来（无通配的路径 nullglob 不会剔除）
+          [ -f assets/release/maho-engine.zip ] && files+=(assets/release/maho-engine.zip)
+          [ ${#files[@]} -gt 0 ] || { echo "没有可上传的产物"; exit 1; }
+          printf '待上传：%s\n' "${files[@]}"
+
+          # 说明 = tag 注解 + 本次构建真实产出的校验和。
+          #
+          # 为什么走 API 而不是本地 git：actions/checkout 检出 tag 时会把 peeled 的提交
+          # 写进 refs/tags/<tag>，本地那个 ref 就成了轻量标签，`git tag --format=%(contents)`
+          # 会退化成提交信息 —— Release 说明里出现过本地哈希，就是这么来的。
+          #
+          # 为什么哈希要自动追加：zip 会记录文件 mtime，同样的内容在不同机器上算出的 sha256
+          # 也不同，所以正文里绝不手写哈希，一律由这次构建的产物现算。
+          : > notes.md
+          tag_type=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type' 2>/dev/null || echo none)
+          if [ "$tag_type" = "tag" ]; then
+            tag_obj=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')
+            gh api "repos/$GH_REPO/git/tags/$tag_obj" --jq '.message' > notes.md
+          fi
+          if [ "$(wc -c < notes.md)" -lt 40 ]; then
+            echo "标签没有注解（或是轻量标签），退回用提交信息"
+            git log -1 --format='%B' "$TAG" > notes.md
+          fi
+          if [ -f assets/release/SHA256SUMS.txt ]; then
+            printf '\n## 校验\n\n```\n' >> notes.md
+            cat assets/release/SHA256SUMS.txt >> notes.md
+            printf '```\n' >> notes.md
+          fi
+
+          # 允许重复执行：Release 已经存在（重推同一个 tag）就更新说明和附件，而不是报错
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，更新说明与附件"
+            # --draft=false：手滑存成草稿的 Release 会被顺手发布，免得线上一直是 Draft
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md --draft=false
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" \
+              --title "$TAG" \
+              --notes-file notes.md \
+              --verify-tag
+          fi
